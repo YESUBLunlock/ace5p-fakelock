@@ -1,0 +1,29 @@
+* text=auto eol=lf
+
+*.c     text eol=lf
+*.h     text eol=lf
+*.inc   text eol=lf
+*.dsc   text eol=lf
+*.fdf   text eol=lf
+*.dec   text eol=lf
+*.inf   text eol=lf
+*.py    text eol=lf
+*.sh    text eol=lf
+*.md    text eol=lf
+*.json  text eol=lf
+*.xml   text eol=lf
+*.csv   text eol=lf
+*.cfg   text eol=lf
+*.patch text eol=lf
+.gitignore     text eol=lf
+.gitattributes text eol=lf
+
+*.efi   binary
+*.depex binary
+*.bin   binary
+*.dtb   binary
+*.aml   binary
+*.fd    binary
+*.img   binary
+*.bmp   binary
+*.png   binary

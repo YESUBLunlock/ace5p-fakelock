@@ -1,0 +1,11 @@
+[Defines]
+  DEC_SPECIFICATION              = 0x00010005
+  PACKAGE_NAME                   = PakalaPkg
+  PACKAGE_GUID                   = d5e86232-9b99-4a13-8f7a-58e66253c7b9
+  PACKAGE_VERSION                = 0.1
+
+[Includes.common]
+  Include                        # Root include for the package
+
+[Guids.common]
+  gPakalaPkgTokenSpaceGuid = { 0x8d41f578, 0x2279, 0x4580, { 0x8d, 0xe5, 0xf2, 0x08, 0xff, 0x80, 0xc4, 0x75 } }

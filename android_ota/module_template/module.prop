@@ -1,0 +1,7 @@
+id=pabl_ota_bridge
+name=PABL-FB OTA Bridge
+version=v0.3.0-dev
+versionCode=81
+author=WASDDestroy
+description=Allows incremental/full OTA when NO_AVB PABL-FB is present. [Status: Baseline ❌ | Pinned ❌, initializing...]
+updateJson=https://raw.githubusercontent.com/WASDDestroy/tb522fu-edk2-bootloader/main/update.json

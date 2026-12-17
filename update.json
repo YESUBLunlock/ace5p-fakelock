@@ -1,0 +1,13 @@
+{
+  "version": "v0.3.0-dev",
+  "versionCode": 81,
+  "zipUrl": "https://github.com/WASDDestroy/tb522fu-edk2-bootloader/releases/latest/download/pabl_ota_bridge.zip",
+  "changelog": "https://raw.githubusercontent.com/WASDDestroy/tb522fu-edk2-bootloader/main/README.md",
+  "pabl_fb": {
+    "version": "v0.3.0-dev",
+    "versionCode": 81,
+    "imgUrl": "https://github.com/WASDDestroy/tb522fu-edk2-bootloader/releases/latest/download/uefi_tb522_nosb_v4.img",
+    "sha256": "",
+    "changelog": "https://github.com/WASDDestroy/tb522fu-edk2-bootloader/releases"
+  }
+}

@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PABL-FB OTA Bridge</title>
+<style>
+  body { font-family: monospace; font-size: 13px; background: #efefef; color: #111; margin: 10px; }
+  h1 { font-size: 16px; margin: 0 0 8px 0; border-bottom: 2px solid #333; padding-bottom: 4px; }
+  .box { background: #fff; border: 1px solid #888; padding: 8px 10px; margin-bottom: 10px; }
+  .box h2 { font-size: 14px; margin: 0 0 6px 0; background: #ddd; padding: 3px 6px; border: 1px solid #aaa; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 6px; }
+  th, td { border: 1px solid #ccc; padding: 4px 6px; text-align: left; word-break: break-all; }
+  th { width: 34%; background: #f7f7f7; }
+  input[type=text], input[type=number], input[type=file] { font-family: monospace; font-size: 12px; padding: 3px 5px; border: 1px solid #777; box-sizing: border-box; max-width: 100%; }
+  button { font-family: monospace; font-size: 12px; padding: 4px 8px; margin: 2px 4px 2px 0; cursor: pointer; background: #e4e4e4; border: 1px solid #555; }
+  button:active { background: #ccc; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  pre { background: #111; color: #0f0; padding: 8px; overflow-x: auto; font-size: 12px; margin: 6px 0 0 0; white-space: pre-wrap; word-break: break-all; }
+  .ok { color: #070; font-weight: bold; }
+  .warn { color: #b50; font-weight: bold; }
+  .err { color: #b00; font-weight: bold; }
+  .row { margin: 5px 0; }
+  .sub { border-top: 1px dashed #ccc; padding-top: 6px; margin-top: 6px; }
+  a { color: #00e; }
+</style>
+</head>
+<body>
+<h1>PABL-FB OTA Bridge (Minimal Console)</h1>
+<div id="env_warn" class="box warn" style="display:none;"></div>
+<div id="msg_bar" class="box" style="display:none;"></div>
+
+<div class="box">
+  <h2>1. Current Versions &amp; Slot Status</h2>
+  <table>
+    <tr><th>Module Version</th><td id="v_mod">-</td></tr>
+    <tr><th>Running PABL-FB</th><td id="v_pabl">-</td></tr>
+    <tr><th>Active Slot</th><td id="v_slot">-</td></tr>
+    <tr><th>PABL-FB Slots</th><td id="v_slots_pabl">-</td></tr>
+    <tr><th>Pinned PABL-FB</th><td id="v_pinned">-</td></tr>
+    <tr><th>misc+0x2000 State</th><td id="h_state">-</td></tr>
+    <tr><th>Hint Latest PABL-FB</th><td id="h_pabl">-</td></tr>
+    <tr><th>Hint Dismissed Code</th><td id="h_dismiss">-</td></tr>
+    <tr><th>Hint Latest Module</th><td id="h_mod">-</td></tr>
+    <tr><th>Checked Timestamp</th><td id="h_time">-</td></tr>
+  </table>
+  <button onclick="loadState()">Reload Info</button>
+</div>
+
+<div class="box">
+  <h2>2. Check Updates (update.json)</h2>
+  <div class="row">
+    Manifest URL:<br>
+    <input id="manifest_url" type="text" style="width:100%;" value="">
+  </div>
+  <div class="row">
+    <button onclick="saveManifestUrl()">Save URL</button>
+    <button onclick="checkUpdates()">Check Updates &amp; Sync misc+0x2000</button>
+  </div>
+  <table id="upd_tbl" style="display:none;">
+    <tr><th>Remote Module</th><td id="r_mod">-</td></tr>
+    <tr><th>Remote PABL-FB</th><td id="r_pabl">-</td></tr>
+    <tr><th>PABL-FB SHA-256</th><td id="r_sha">-</td></tr>
+    <tr><th>Links</th><td id="r_links">-</td></tr>
+  </table>
+</div>
+
+<div class="box">
+  <h2>3. Flash / Update PABL-FB (In-Place Front Slot)</h2>
+  <div class="row">
+    Target policy: auto-flashes every slot hosting PABL-FB (<span id="f_targets">-</span>), preserves 0x7FF000 PABT &amp; trailing kernel, and updates <code>pinned/pabl_fb.img</code>.
+  </div>
+  <div class="row sub">
+    <b>Online (update.json, mandatory SHA-256):</b><br>
+    <button id="btn_flash_online" onclick="flashOnlinePabl()" disabled>Download, Verify SHA-256 &amp; Flash PABL-FB</button>
+    <span id="online_flash_hint" class="warn">Check updates first</span>
+  </div>
+  <div class="row sub">
+    <b>Local File Picker (BootImg + BootShim/UEFI magic check):</b><br>
+    <input id="local_pabl_file" type="file" accept=".img">
+    <button id="btn_flash_file" onclick="flashLocalFile()">Upload &amp; Flash File</button>
+  </div>
+  <div class="row sub">
+    <b>Local Device Path (BootImg + BootShim/UEFI magic check):</b><br>
+    <input id="local_pabl_path" type="text" style="width:100%;" placeholder="/sdcard/Download/uefi_hummer_nosb_v4.img">
+    <div class="row">
+      <button id="btn_flash_path" onclick="flashLocalPath()">Flash Local Path</button>
+    </div>
+  </div>
+  <pre id="flash_pre">(idle)</pre>
+</div>
+
+<div class="box">
+  <h2>4. Manual misc+0x2000 Hint Controls</h2>
+  <div class="row">
+    PABL VerCode: <input id="m_code" type="number" min="1" style="width:90px;" value="999">
+    VerName: <input id="m_name" type="text" style="width:140px;" value="v0.9.9-test">
+  </div>
+  <div class="row">
+    <button onclick="writeManualHint()">Write Hint</button>
+    <button onclick="dismissHint()">Dismiss Current Remote Version</button>
+    <button onclick="clearHint()">Clear Hint</button>
+  </div>
+</div>
+
+<div class="box">
+  <h2>5. OTA Bridge Status</h2>
+  <button onclick="refreshStatus()">Refresh Status</button>
+  <pre id="status_pre">(click Refresh Status)</pre>
+</div>
+
+<script>
+var OTAD_BIN = "/data/adb/modules/pabl_ota_bridge/bin/pabl_otad";
+var STAGE_IMG = "/data/adb/pabl_ota/work/pabl_stage.img";
+var gState = null;
+var gRemotePabl = null;
+var gFlashing = false;
+
+function shQuote(s) {
+  return "'" + String(s).replace(/'/g, "'\\''") + "'";
+}
+
+function setMsg(text, cls) {
+  var el = document.getElementById("msg_bar");
+  el.style.display = "block";
+  el.className = "box " + (cls || "");
+  el.textContent = text;
+}
+
+function appendFlashLog(line) {
+  var pre = document.getElementById("flash_pre");
+  if (pre.textContent === "(idle)") pre.textContent = "";
+  pre.textContent += line + "\n";
+}
+
+function setFlashBusy(busy) {
+  gFlashing = busy;
+  document.getElementById("btn_flash_file").disabled = busy;
+  document.getElementById("btn_flash_path").disabled = busy;
+  updateOnlineFlashButton();
+}
+
+function updateOnlineFlashButton() {
+  var btn = document.getElementById("btn_flash_online");
+  var hint = document.getElementById("online_flash_hint");
+  if (!gRemotePabl || !gRemotePabl.imgUrl) {
+    btn.disabled = true;
+    hint.className = "warn";
+    hint.textContent = "Check updates first";
+    return;
+  }
+  if (!/^[0-9a-fA-F]{64}$/.test(gRemotePabl.sha256 || "")) {
+    btn.disabled = true;
+    hint.className = "err";
+    hint.textContent = "Remote update.json lacks valid 64-hex pabl_fb.sha256 (online flash blocked)";
+    return;
+  }
+  btn.disabled = gFlashing;
+  hint.className = "ok";
+  hint.textContent = "Ready: " + gRemotePabl.version + " (#" + gRemotePabl.versionCode + ")";
+}
+
+function ksuExec(cmd) {
+  return new Promise(function(resolve, reject) {
+    if (typeof ksu === "undefined" || typeof ksu.exec !== "function") {
+      reject(new Error("KernelSU WebUI API (ksu.exec) unavailable in this browser"));
+      return;
+    }
+    var cb = "_pabl_cb_" + Date.now() + "_" + Math.floor(Math.random() * 100000);
+    window[cb] = function(errno, stdout, stderr) {
+      try { delete window[cb]; } catch (e) { window[cb] = undefined; }
+      resolve({ errno: errno, stdout: stdout || "", stderr: stderr || "" });
+    };
+    try {
+      ksu.exec(cmd, "{}", cb);
+    } catch (e) {
+      try { delete window[cb]; } catch (_) {}
+      reject(e);
+    }
+  });
+}
+
+async function runOtad(args) {
+  var cmd = "[ -x " + shQuote(OTAD_BIN) + " ] && BIN=" + shQuote(OTAD_BIN) + " || BIN=/dev/pabl_ota/pabl_otad; $BIN " + args;
+  var res = await ksuExec(cmd);
+  if (res.errno !== 0) {
+    throw new Error((res.stderr || res.stdout || ("exit " + res.errno)).trim());
+  }
+  return res.stdout;
+}
+
+function fmtTime(ts) {
+  if (!ts) return "never";
+  try { return new Date(ts * 1000).toISOString() + " (" + ts + ")"; } catch (e) { return String(ts); }
+}
+
+function targetSlotDesc(st) {
+  if (!st) return "unknown";
+  var arr = [];
+  if (st.boot_a_has_pabl) arr.push("boot_a");
+  if (st.boot_b_has_pabl) arr.push("boot_b");
+  return arr.length ? arr.join(" + ") : "NONE";
+}
+
+async function loadState() {
+  try {
+    var raw = await runOtad("update-hint-get --json");
+    var st = JSON.parse(raw);
+    gState = st;
+    document.getElementById("v_mod").textContent = st.module_version + " (#" + st.module_version_code + ")";
+    document.getElementById("v_pabl").textContent = st.running_pabl_name + " (#" + st.running_pabl_code + ")";
+    document.getElementById("v_slot").textContent = st.active_slot || "unknown";
+    document.getElementById("v_slots_pabl").textContent =
+      "boot_a=" + (st.boot_a_has_pabl ? "YES" : "NO") + " | boot_b=" + (st.boot_b_has_pabl ? "YES" : "NO");
+    document.getElementById("v_pinned").textContent = st.pinned_pabl_sha256 ? st.pinned_pabl_sha256 : "(not set)";
+    document.getElementById("f_targets").textContent = targetSlotDesc(st);
+
+    var hText = st.valid ? ("VALID (active=" + (st.update_active ? "YES" : "NO") + ", flags=0x" + st.flags.toString(16) + ")")
+                         : (st.state === 0 ? "EMPTY" : "CORRUPT (" + st.error + ")");
+    document.getElementById("h_state").textContent = hText;
+    document.getElementById("h_pabl").textContent = st.valid ? (st.latest_pabl_name + " (#" + st.latest_pabl_code + ")") : "-";
+    document.getElementById("h_dismiss").textContent = st.valid ? ("#" + st.dismissed_code) : "-";
+    document.getElementById("h_mod").textContent = st.valid && st.latest_mod_name ? (st.latest_mod_name + " (#" + st.latest_mod_code + ")") : "-";
+    document.getElementById("h_time").textContent = st.valid ? fmtTime(st.checked_unix_time) : "-";
+    var urlEl = document.getElementById("manifest_url");
+    if (!urlEl.value) {
+      urlEl.value = st.manifest_url || st.module_update_json || "";
+    }
+  } catch (e) {
+    setMsg("Load failed: " + e.message, "err");
+  }
+}
+
+async function saveManifestUrl() {
+  var url = document.getElementById("manifest_url").value.trim();
+  try {
+    var out = await runOtad("config-set-url " + shQuote(url));
+    setMsg(out.trim(), "ok");
+    await loadState();
+  } catch (e) {
+    setMsg("Save URL failed: " + e.message, "err");
+  }
+}
+
+async function checkUpdates() {
+  var url = document.getElementById("manifest_url").value.trim();
+  if (!url) {
+    setMsg("Manifest URL is empty", "err");
+    return;
+  }
+  setMsg("Fetching " + url + " ...", "");
+  try {
+    var resp = await fetch(url, { cache: "no-store" });
+    if (!resp.ok) throw new Error("HTTP " + resp.status);
+    var data = await resp.json();
+
+    var rModCode = Number(data.versionCode || 0);
+    var rModVer = String(data.version || "unknown");
+    var pf = data.pabl_fb || {};
+    var rPablCode = Number(pf.versionCode || 0);
+    var rPablVer = String(pf.version || "unknown");
+    var rSha = String(pf.sha256 || "").trim();
+
+    gRemotePabl = {
+      version: rPablVer,
+      versionCode: rPablCode,
+      imgUrl: String(pf.imgUrl || "").trim(),
+      sha256: rSha
+    };
+    updateOnlineFlashButton();
+
+    var localMod = gState ? Number(gState.module_version_code || 0) : 0;
+    var localPabl = gState ? Number(gState.running_pabl_code || 0) : 0;
+    var modNew = rModCode > localMod;
+    var pablNew = rPablCode > localPabl;
+
+    document.getElementById("upd_tbl").style.display = "table";
+    document.getElementById("r_mod").innerHTML = escapeHtml(rModVer + " (#" + rModCode + ") — " + (modNew ? "UPDATE AVAILABLE" : "up to date"));
+    document.getElementById("r_pabl").innerHTML = escapeHtml(rPablVer + " (#" + rPablCode + ") — " + (pablNew ? "UPDATE AVAILABLE" : "up to date"));
+    document.getElementById("r_sha").textContent = rSha || "(not published yet)";
+
+    var links = [];
+    if (data.zipUrl) links.push('<a href="' + escapeAttr(data.zipUrl) + '">Module ZIP</a>');
+    if (pf.imgUrl) links.push('<a href="' + escapeAttr(pf.imgUrl) + '">PABL-FB IMG</a>');
+    if (pf.changelog) links.push('<a href="' + escapeAttr(pf.changelog) + '">Releases</a>');
+    document.getElementById("r_links").innerHTML = links.join(" | ") || "-";
+
+    if (rPablCode > 0 && rPablVer) {
+      var cmd = "update-hint-set --pabl-code " + shQuote(rPablCode) +
+                " --pabl-name " + shQuote(rPablVer) +
+                " --mod-code " + shQuote(rModCode) +
+                " --mod-name " + shQuote(rModVer) +
+                " --module-upd " + (modNew ? "1" : "0") +
+                " --enabled 1";
+      await runOtad(cmd);
+    }
+    await loadState();
+    setMsg("Checked update.json and synced misc+0x2000.", (modNew || pablNew) ? "warn" : "ok");
+  } catch (e) {
+    setMsg("Check updates failed: " + e.message, "err");
+  }
+}
+
+function uint8ToB64(u8) {
+  var bin = "";
+  for (var i = 0; i < u8.length; i++) {
+    bin += String.fromCharCode(u8[i]);
+  }
+  return btoa(bin);
+}
+
+async function sha256HexBrowser(u8) {
+  if (!window.crypto || !crypto.subtle) return null;
+  var dig = await crypto.subtle.digest("SHA-256", u8);
+  var bytes = new Uint8Array(dig);
+  var hex = "";
+  for (var i = 0; i < bytes.length; i++) {
+    hex += ("0" + bytes[i].toString(16)).slice(-2);
+  }
+  return hex;
+}
+
+async function stageAndFlashBytes(bytes, expectedSha256) {
+  var chunkSz = 24576; /* 24 KiB -> 32 KiB base64 */
+  var total = bytes.byteLength;
+  if (total < 4096 || total > 8384512) {
+    throw new Error("Image size " + total + " B outside valid PABL-FB range (4096..8384512)");
+  }
+  var u8 = new Uint8Array(bytes);
+  if (expectedSha256) {
+    var bSha = await sha256HexBrowser(u8);
+    if (bSha && bSha.toLowerCase() !== expectedSha256.toLowerCase()) {
+      throw new Error("Browser SHA-256 mismatch! got=" + bSha + " exp=" + expectedSha256);
+    }
+    if (bSha) appendFlashLog("Browser SHA-256 verified: " + bSha);
+  }
+
+  try {
+    var offset = 0;
+    var first = true;
+    while (offset < total) {
+      var end = Math.min(offset + chunkSz, total);
+      var b64 = uint8ToB64(u8.subarray(offset, end));
+      await runOtad("stage-b64 " + (first ? "--begin " : "--append ") + shQuote(b64));
+      first = false;
+      offset = end;
+      if (offset === total || (offset % (chunkSz * 10) === 0)) {
+        appendFlashLog("Staged " + offset + " / " + total + " bytes...");
+      }
+    }
+    var commitOut = await runOtad("stage-b64 --commit");
+    appendFlashLog("Stage commit: " + commitOut.trim());
+
+    var flashCmd = "flash-pabl " + shQuote(STAGE_IMG);
+    if (expectedSha256) {
+      flashCmd += " --sha256 " + shQuote(expectedSha256);
+    }
+    appendFlashLog("Flashing slots (" + targetSlotDesc(gState) + ")...");
+    var flashOut = await runOtad(flashCmd);
+    appendFlashLog(flashOut.trim());
+  } finally {
+    try { await runOtad("stage-b64 --abort"); } catch (_) {}
+  }
+}
+
+async function flashOnlinePabl() {
+  if (!gRemotePabl || !gRemotePabl.imgUrl) {
+    setMsg("No remote PABL-FB info; click Check Updates first", "err");
+    return;
+  }
+  var sha = gRemotePabl.sha256;
+  if (!/^[0-9a-fA-F]{64}$/.test(sha)) {
+    setMsg("Online flash requires valid 64-hex pabl_fb.sha256 in update.json", "err");
+    return;
+  }
+  if (!confirm("Flash PABL-FB " + gRemotePabl.version + " (#" + gRemotePabl.versionCode + ") to " +
+               targetSlotDesc(gState) + " and update pinned/pabl_fb.img?\nSHA-256: " + sha)) {
+    return;
+  }
+  document.getElementById("flash_pre").textContent = "";
+  setFlashBusy(true);
+  try {
+    appendFlashLog("Downloading " + gRemotePabl.imgUrl + " ...");
+    var resp = await fetch(gRemotePabl.imgUrl, { cache: "no-store" });
+    if (!resp.ok) throw new Error("HTTP " + resp.status);
+    var buf = await resp.arrayBuffer();
+    appendFlashLog("Downloaded " + buf.byteLength + " bytes.");
+    await stageAndFlashBytes(buf, sha);
+    await loadState();
+    setMsg("Online PABL-FB flash succeeded.", "ok");
+  } catch (e) {
+    appendFlashLog("ERROR: " + e.message);
+    setMsg("Online PABL-FB flash failed: " + e.message, "err");
+  } finally {
+    setFlashBusy(false);
+  }
+}
+
+async function flashLocalFile() {
+  var inp = document.getElementById("local_pabl_file");
+  if (!inp.files || !inp.files[0]) {
+    setMsg("Select a local .img file first", "err");
+    return;
+  }
+  var file = inp.files[0];
+  if (!confirm("Flash local file '" + file.name + "' (" + file.size + " B) to " +
+               targetSlotDesc(gState) + " and update pinned/pabl_fb.img?")) {
+    return;
+  }
+  document.getElementById("flash_pre").textContent = "";
+  setFlashBusy(true);
+  try {
+    appendFlashLog("Reading local file " + file.name + " (" + file.size + " B)...");
+    var buf = await file.arrayBuffer();
+    await stageAndFlashBytes(buf, null);
+    await loadState();
+    setMsg("Local file PABL-FB flash succeeded.", "ok");
+  } catch (e) {
+    appendFlashLog("ERROR: " + e.message);
+    setMsg("Local file flash failed: " + e.message, "err");
+  } finally {
+    setFlashBusy(false);
+  }
+}
+
+async function flashLocalPath() {
+  var p = document.getElementById("local_pabl_path").value.trim();
+  if (!p) {
+    setMsg("Enter a local file path first", "err");
+    return;
+  }
+  if (!confirm("Flash local path '" + p + "' to " +
+               targetSlotDesc(gState) + " and update pinned/pabl_fb.img?")) {
+    return;
+  }
+  document.getElementById("flash_pre").textContent = "";
+  setFlashBusy(true);
+  try {
+    appendFlashLog("Flashing " + p + " to " + targetSlotDesc(gState) + "...");
+    var out = await runOtad("flash-pabl " + shQuote(p));
+    appendFlashLog(out.trim());
+    await loadState();
+    setMsg("Local path PABL-FB flash succeeded.", "ok");
+  } catch (e) {
+    appendFlashLog("ERROR: " + e.message);
+    setMsg("Local path flash failed: " + e.message, "err");
+  } finally {
+    setFlashBusy(false);
+  }
+}
+
+async function writeManualHint() {
+  var code = parseInt(document.getElementById("m_code").value, 10);
+  var name = document.getElementById("m_name").value.trim();
+  if (!code || code <= 0 || !name) {
+    setMsg("Enter valid VerCode (>0) and VerName", "err");
+    return;
+  }
+  try {
+    var out = await runOtad("update-hint-set --pabl-code " + shQuote(code) +
+                            " --pabl-name " + shQuote(name) + " --enabled 1 --reset-dismiss");
+    setMsg(out.trim(), "ok");
+    await loadState();
+  } catch (e) {
+    setMsg("Write failed: " + e.message, "err");
+  }
+}
+
+async function dismissHint() {
+  try {
+    var args = "update-hint-dismiss";
+    if (gState && gState.valid && gState.latest_pabl_code > 0) {
+      args += " --pabl-code " + shQuote(gState.latest_pabl_code);
+    }
+    var out = await runOtad(args);
+    setMsg(out.trim(), "ok");
+    await loadState();
+  } catch (e) {
+    setMsg("Dismiss failed: " + e.message, "err");
+  }
+}
+
+async function clearHint() {
+  try {
+    var out = await runOtad("update-hint-clear");
+    setMsg(out.trim(), "ok");
+    await loadState();
+  } catch (e) {
+    setMsg("Clear failed: " + e.message, "err");
+  }
+}
+
+async function refreshStatus() {
+  var pre = document.getElementById("status_pre");
+  pre.textContent = "Loading...";
+  try {
+    pre.textContent = await runOtad("status");
+  } catch (e) {
+    pre.textContent = "ERROR: " + e.message;
+  }
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+function escapeAttr(s) {
+  return escapeHtml(s).replace(/"/g, "&quot;");
+}
+
+window.addEventListener("DOMContentLoaded", function() {
+  if (typeof ksu === "undefined" || typeof ksu.exec !== "function") {
+    var w = document.getElementById("env_warn");
+    w.style.display = "block";
+    w.textContent = "Warning: ksu.exec not found. Open this page inside KernelSU / APatch WebUI.";
+  } else {
+    loadState();
+  }
+});
+</script>
+</body>
+</html>

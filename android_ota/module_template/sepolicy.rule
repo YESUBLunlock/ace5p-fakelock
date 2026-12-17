@@ -1,0 +1,18 @@
+# Allow update_engine shim + preload hook to talk to pabl_otad, switch mount ns, and access shadow loop/block nodes
+allow update_engine su unix_stream_socket connectto
+allow update_engine device dir { read open search getattr }
+allow update_engine device sock_file { read write getattr }
+allow update_engine self capability sys_admin
+allow update_engine tmpfs dir { read open search getattr }
+allow update_engine tmpfs lnk_file { read getattr }
+allow update_engine update_engine_exec file { read open getattr execute execute_no_trans map }
+allow update_engine system_lib_file file { read open getattr execute map }
+allow update_engine loop_device blk_file { read write open getattr ioctl }
+allow update_engine boot_block_device blk_file { read write open getattr ioctl }
+allow update_engine vendor_custom_ab_block_device blk_file { read write open getattr ioctl }
+allow update_engine vendor_xbl_block_device blk_file { read write open getattr ioctl }
+# Allow kernel loop worker (kworker) to read PABL-FB's tmpfs-backed /fstab.erofs (loop29) after page-cache eviction
+allow kernel tmpfs file { read open getattr }
+allow vold tmpfs file { getattr }
+# Allow kernel loop worker (kworker) to read/write pabl_otad shadow loop backing files under /data/adb/pabl_ota/
+allow kernel adb_data_file file { read write open getattr ioctl }

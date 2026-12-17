@@ -1,0 +1,21 @@
+# Local proprietary firmware dumps, extracted binaries, and debug captures
+/TB522_Readback_+2/
+/ramdump_900e/
+/extracted_tb522/
+/extracted_rm10/
+/unpacked_uefi_app/
+/uefi_app.img
+*.img
+/logfs_out
+/reference_from_other_vendors/
+# Generated build artifacts
+/output/
+/android_ota/build/
+/android_ota/output/
+
+# Python / build temporary artifacts
+__pycache__/
+*.py[cod]
+*.log
+.DS_Store
+Thumbs.db

@@ -1,0 +1,294 @@
+name: Build OnePlus Ace 5 Pro (hummer) UEFI (V4)
+
+on:
+  workflow_dispatch:
+    inputs:
+      create_draft_release:
+        description: "Create annotated Git tag and Draft Release after successful build & verification"
+        type: boolean
+        required: false
+        default: false
+      tag_name:
+        description: "Optional Git tag name (leave blank for auto vYYYY.MM.DD-<short_sha>)"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  WORK_DIR: /home/runner/edkii_hummer_work
+  MU_ALOHA_COMMIT: 14ef986c8dd29dd82ef3067a1ebaa9cdd02450c1
+  CLO_ABL_TAG: KERNEL.PLATFORM.4.0.r1-15000-kernel.0
+  CLO_ABL_COMMIT: c63d5920b04d93c182adeb764d8befa796406ae6
+  NUGET_VERSION: "8.0.1"
+  NUGET_SHA256: 9d5477e6945035f9200391f20e42446590f8eab173a0fef5dd34c00e6f2e67b7
+  CLANG_BIN: /usr/lib/llvm-14/bin/
+  CLANGPDB_BIN: /usr/lib/llvm-14/bin/
+
+jobs:
+  build:
+    name: Build & Verify V4 Image (Ubuntu 24.04 + LLVM-14)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+
+    steps:
+      - name: Free disk space on runner
+        run: |
+          df -h
+          sudo rm -rf \
+            /usr/local/lib/android \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL
+          df -h
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install LLVM-14 and EDK2 build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang-14 \
+            lld-14 \
+            llvm-14 \
+            gcc-aarch64-linux-gnu \
+            binutils-aarch64-linux-gnu \
+            libc6-dev-arm64-cross \
+            linux-libc-dev-arm64-cross \
+            mono-devel \
+            ca-certificates-mono \
+            build-essential \
+            uuid-dev \
+            nasm \
+            acpica-tools \
+            rsync \
+            curl \
+            git \
+            ca-certificates
+          /usr/lib/llvm-14/bin/clang --version | grep -q "14\."
+          /usr/lib/llvm-14/bin/lld-link --version
+          /usr/lib/llvm-14/bin/llvm-objcopy --version
+          aarch64-linux-gnu-gcc --version | head -n 1
+          test -f /usr/aarch64-linux-gnu/include/fcntl.h
+          test -f /usr/aarch64-linux-gnu/include/bits/wordsize.h
+          test -f /usr/aarch64-linux-gnu/include/linux/loop.h
+          python3.11 --version
+
+      - name: Cache CLO ABL EDK2 baseline
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.WORK_DIR }}/clo_abl_edk2
+          key: clo-abl-${{ env.CLO_ABL_TAG }}-${{ env.CLO_ABL_COMMIT }}
+
+      - name: Cache NuGet binary and packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.WORK_DIR }}/bin
+            ${{ env.WORK_DIR }}/.nuget/packages
+          key: nuget-${{ env.NUGET_VERSION }}-${{ env.NUGET_SHA256 }}-${{ env.MU_ALOHA_COMMIT }}
+
+      - name: Cache pip downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-ubuntu2404-py311-${{ hashFiles('scripts/requirements.lock.txt') }}
+
+      - name: Setup pinned upstream repositories and Python venv
+        run: bash scripts/setup_wsl_env.sh
+
+      - name: Clean build OnePlus Ace 5 Pro (hummer) PakalaPkg V4 image
+        env:
+          CLEAN_BUILD: "1"
+          BUILD_MODULE: "0"
+          GENERATE_UPDATE_JSON: "0"
+        run: bash scripts/build_pakala.sh
+
+      - name: Verify rebuilt images
+        run: python3 scripts/verify_rebuilt_images.py
+
+      - name: Stage artifacts and compute SHA-256 checksums
+        run: |
+          rm -rf release_artifacts
+          mkdir -p release_artifacts
+          BUILD_YYYYMMDD="$(date -u '+%Y%m%d')"
+          IMG_NAME="PABL-FB_HUMMER_${BUILD_YYYYMMDD}.img"
+          cp -f output/uefi_hummer_nosb_v4.img "release_artifacts/${IMG_NAME}"
+          cp -f output/SM8750_EFI_HUMMER_NOSB.fd release_artifacts/
+          cp -f output/verification_report.json release_artifacts/
+          (cd release_artifacts && sha256sum * > ../SHA256SUMS.txt)
+          mv -f SHA256SUMS.txt release_artifacts/SHA256SUMS.txt
+          {
+            echo "IMG_NAME=\"${IMG_NAME}\""
+            echo "LLVM_VERSION=\"$(/usr/lib/llvm-14/bin/clang --version | head -n 1)\""
+            echo "GCC_VERSION=\"$(aarch64-linux-gnu-gcc --version | head -n 1)\""
+            echo "BUILD_DATE_UTC=\"$(date -u '+%Y-%m-%dT%H:%M:%SZ')\""
+            echo "SHORT_SHA=\"$(git rev-parse --short=7 HEAD)\""
+          } > release_artifacts/BUILD_META.env
+          ls -lh release_artifacts/
+          cat release_artifacts/SHA256SUMS.txt
+
+      - name: Upload verified build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: hummer-uefi-v4-${{ github.sha }}
+          path: release_artifacts
+          retention-days: 30
+          if-no-files-found: error
+
+  build-module:
+    name: Build Android OTA Bridge Module
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install host test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang llvm zlib1g-dev python3
+
+      - name: Build module & run host tests
+        run: bash android_ota/build_module.sh
+
+      - name: Upload Android OTA Bridge module ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: hummer-ota-module-${{ github.sha }}
+          path: android_ota/output/pabl_ota_bridge.zip
+          retention-days: 30
+          if-no-files-found: error
+
+  draft-release:
+    name: Tag & Publish Draft Release
+    needs: [build, build-module]
+    if: inputs.create_draft_release == true
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository with full tags
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download verified artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: hummer-uefi-v4-${{ github.sha }}
+          path: release_artifacts
+
+      - name: Download Android OTA module artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: hummer-ota-module-${{ github.sha }}
+          path: release_artifacts
+
+      - name: Create and push Git tag
+        id: tag
+        env:
+          TAG_INPUT: ${{ inputs.tag_name }}
+        run: |
+          set -euo pipefail
+          SHORT_SHA="$(git rev-parse --short=7 "${GITHUB_SHA}")"
+          if [ -n "${TAG_INPUT}" ]; then
+            TAG="${TAG_INPUT}"
+            if ! git check-ref-format "refs/tags/${TAG}"; then
+              echo "ERROR: Invalid Git tag format: ${TAG}" >&2
+              exit 1
+            fi
+            if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+              EXISTING_SHA="$(git rev-list -n 1 "refs/tags/${TAG}")"
+              if [ "${EXISTING_SHA}" != "${GITHUB_SHA}" ]; then
+                echo "ERROR: Tag ${TAG} already exists at ${EXISTING_SHA}, expected ${GITHUB_SHA}" >&2
+                exit 1
+              fi
+              echo "Reusing existing tag ${TAG} at ${GITHUB_SHA}"
+            else
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git tag -a "${TAG}" -m "CI build ${TAG} (${GITHUB_SHA})" "${GITHUB_SHA}"
+              git push origin "refs/tags/${TAG}"
+            fi
+          else
+            TAG="v$(date -u '+%Y.%m.%d')-${SHORT_SHA}"
+            if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+              TAG="${TAG}-r${GITHUB_RUN_NUMBER}"
+            fi
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "${TAG}" -m "CI build ${TAG} (${GITHUB_SHA})" "${GITHUB_SHA}"
+            git push origin "refs/tags/${TAG}"
+          fi
+          echo "tag_name=${TAG}" >> "${GITHUB_OUTPUT}"
+
+      - name: Create Draft Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag_name }}
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC1091
+          source release_artifacts/BUILD_META.env
+          rm -f release_artifacts/BUILD_META.env release_artifacts/SHA256SUMS.txt
+          python3 scripts/generate_update_json.py \
+            --pabl-img "release_artifacts/${IMG_NAME}" \
+            --pabl-img-name "${IMG_NAME}" \
+            --module-zip-name "pabl_ota_bridge.zip" \
+            --tag "${TAG}" \
+            --out "release_artifacts/update.json"
+          (cd release_artifacts && sha256sum * > ../SHA256SUMS.txt)
+          mv -f SHA256SUMS.txt release_artifacts/SHA256SUMS.txt
+          COMMIT_SUBJECT="$(git log -1 --format='%s' "${GITHUB_SHA}")"
+          {
+            echo "## Automated CI Build (${TAG})"
+            echo ""
+            echo "- Commit: \`${GITHUB_SHA}\` — ${COMMIT_SUBJECT}"
+            echo "- Runner: \`ubuntu-24.04\`"
+            echo "- LLVM Toolchain: \`${LLVM_VERSION}\`"
+            echo "- AArch64 GCC: \`${GCC_VERSION}\`"
+            echo "- Build Timestamp (UTC): \`${BUILD_DATE_UTC}\`"
+            echo "- Pinned \`mu_aloha_platforms\`: \`${MU_ALOHA_COMMIT}\`"
+            echo "- Pinned \`clo_abl_edk2\`: \`${CLO_ABL_TAG}\` (\`${CLO_ABL_COMMIT}\`)"
+            echo "- Pinned NuGet CLI: \`${NUGET_VERSION}\`"
+            echo ""
+            echo "### SHA-256 Checksums"
+            echo '```text'
+            cat release_artifacts/SHA256SUMS.txt
+            echo '```'
+            echo ""
+            echo "### Flashing Notes"
+            echo "- Always back up stock \`boot\` before flashing."
+            echo "- Flash \`${IMG_NAME}\` via \`fastbootd\` (\`fastboot flash boot\`) or \`fastboot flash pabl_fb\` when updating an existing trailing-kernel layout."
+          } > release_notes.md
+
+          gh release create "${TAG}" \
+            --draft \
+            --target "${GITHUB_SHA}" \
+            --title "${TAG}" \
+            --notes-file release_notes.md \
+            release_artifacts/*
