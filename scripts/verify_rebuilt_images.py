@@ -436,7 +436,12 @@ def inspect_target_image(img_path: Path, expected_hv: int, mode: str) -> dict:
             "UFSDxe": [
                 (0x0A998, "210080d2cd050094"),
                 (0x114C4, "e00313aa0100805281fcff9703000014"),
+                (0x131FC, "800640b9087c1453088d2f511fad0571a20700541f2003d51f2003d51f2003d51f2003d5"),
+                (0x13494, "a00640b9087c1453088d2f511fad057102fcff541f2003d51f2003d51f2003d51f2003d5"),
                 (0x1AF88, "00008052c0035fd6"),
+            ],
+            "ButtonsDxe": [
+                (0x039E0, "f3031faa7c000014"),
             ],
             "UsbConfigDxe": [
                 (0x03F9C, "6e000014"),
