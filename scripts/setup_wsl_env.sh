@@ -11,7 +11,9 @@ mkdir -p "${WORK}" "${WORK}/bin" "${NUGET_PACKAGES}"
 PYTHON_BIN="${PYTHON_BIN:-python3.11}"
 MU_ALOHA_REPO="${MU_ALOHA_REPO:-https://github.com/Project-Aloha/mu_aloha_platforms.git}"
 MU_ALOHA_COMMIT="${MU_ALOHA_COMMIT:-14ef986c8dd29dd82ef3067a1ebaa9cdd02450c1}"
-CLO_ABL_REPO="${CLO_ABL_REPO:-https://git.codelinaro.org/clo/la/abl/tianocore/edk2.git}"
+CLO_ABL_REPO="${CLO_ABL_REPO:-https://github.com/1vivy/edk2-gbl-chainload.git}"
+CLO_ABL_FALLBACK_REPO="${CLO_ABL_FALLBACK_REPO:-https://github.com/Osilvfe/edk2-gbl-chainload.git}"
+CLO_ABL_UPSTREAM_REPO="${CLO_ABL_UPSTREAM_REPO:-https://git.codelinaro.org/clo/la/abl/tianocore/edk2.git}"
 CLO_ABL_TAG="${CLO_ABL_TAG:-KERNEL.PLATFORM.4.0.r1-15000-kernel.0}"
 CLO_ABL_COMMIT="${CLO_ABL_COMMIT:-c63d5920b04d93c182adeb764d8befa796406ae6}"
 NUGET_VERSION="${NUGET_VERSION:-8.0.1}"
@@ -95,11 +97,34 @@ if [ "${ACTUAL_MU_COMMIT}" != "${MU_ALOHA_COMMIT}" ]; then
 fi
 echo "Pinned mu_aloha_platforms at ${ACTUAL_MU_COMMIT}"
 
+fetch_clo_abl_commit() {
+  local dst="$1"
+  local url
+  for url in "${CLO_ABL_REPO}" "${CLO_ABL_FALLBACK_REPO}" "${CLO_ABL_UPSTREAM_REPO}"; do
+    [ -n "${url}" ] || continue
+    echo "Fetching CLO ABL baseline (${CLO_ABL_COMMIT}) from ${url}..."
+    rm -rf "${dst}"
+    mkdir -p "${dst}"
+    git -C "${dst}" init -q
+    if GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=30 \
+         git -C "${dst}" fetch --depth 1 "${url}" "${CLO_ABL_COMMIT}"; then
+      git -C "${dst}" checkout --detach FETCH_HEAD
+      return 0
+    fi
+    rm -rf "${dst}"
+    if GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=30 \
+         git clone --depth 1 --branch "${CLO_ABL_TAG}" "${url}" "${dst}"; then
+      return 0
+    fi
+    echo "WARN: failed to fetch CLO ABL baseline from ${url}" >&2
+  done
+  echo "ERROR: exhausted all mirrors for CLO ABL baseline (${CLO_ABL_COMMIT})" >&2
+  return 1
+}
+
 if [ ! -d "${WORK}/clo_abl_edk2/QcomModulePkg" ] || \
    [ "$(git -C "${WORK}/clo_abl_edk2" rev-parse HEAD 2>/dev/null || true)" != "${CLO_ABL_COMMIT}" ]; then
-  rm -rf "${WORK}/clo_abl_edk2"
-  retry_cmd env GIT_TERMINAL_PROMPT=0 git clone --depth 1 --branch "${CLO_ABL_TAG}" \
-    "${CLO_ABL_REPO}" "${WORK}/clo_abl_edk2"
+  fetch_clo_abl_commit "${WORK}/clo_abl_edk2"
 fi
 
 ACTUAL_CLO_COMMIT="$(git -C "${WORK}/clo_abl_edk2" rev-parse HEAD)"

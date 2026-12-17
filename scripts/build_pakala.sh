@@ -9,7 +9,9 @@ OUT_DIR="${REPO_WIN}/output"
 LOG_DIR="${REPO_WIN}/scripts"
 CLEAN_BUILD="${CLEAN_BUILD:-1}"
 MU_ALOHA_COMMIT="${MU_ALOHA_COMMIT:-14ef986c8dd29dd82ef3067a1ebaa9cdd02450c1}"
-CLO_ABL_REPO="${CLO_ABL_REPO:-https://git.codelinaro.org/clo/la/abl/tianocore/edk2.git}"
+CLO_ABL_REPO="${CLO_ABL_REPO:-https://github.com/1vivy/edk2-gbl-chainload.git}"
+CLO_ABL_FALLBACK_REPO="${CLO_ABL_FALLBACK_REPO:-https://github.com/Osilvfe/edk2-gbl-chainload.git}"
+CLO_ABL_UPSTREAM_REPO="${CLO_ABL_UPSTREAM_REPO:-https://git.codelinaro.org/clo/la/abl/tianocore/edk2.git}"
 CLO_ABL_TAG="${CLO_ABL_TAG:-KERNEL.PLATFORM.4.0.r1-15000-kernel.0}"
 CLO_ABL_COMMIT="${CLO_ABL_COMMIT:-c63d5920b04d93c182adeb764d8befa796406ae6}"
 CLO_DIR="${WORK_DIR}/clo_abl_edk2"
@@ -56,12 +58,35 @@ if [ "${ACTUAL_MU_COMMIT}" != "${MU_ALOHA_COMMIT}" ]; then
     exit 1
 fi
 
+fetch_clo_abl_commit() {
+    local dst="$1"
+    local url
+    for url in "${CLO_ABL_REPO}" "${CLO_ABL_FALLBACK_REPO}" "${CLO_ABL_UPSTREAM_REPO}"; do
+        [ -n "${url}" ] || continue
+        echo "[0/6] Fetching CLO ABL baseline (${CLO_ABL_COMMIT}) from ${url}..."
+        rm -rf "${dst}"
+        mkdir -p "${dst}"
+        git -C "${dst}" init -q
+        if GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=30 \
+             git -C "${dst}" fetch --depth 1 "${url}" "${CLO_ABL_COMMIT}"; then
+            git -C "${dst}" checkout --detach FETCH_HEAD
+            return 0
+        fi
+        rm -rf "${dst}"
+        if GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=30 \
+             git clone --depth 1 --branch "${CLO_ABL_TAG}" "${url}" "${dst}"; then
+            return 0
+        fi
+        echo "WARN: failed to fetch CLO ABL baseline from ${url}" >&2
+    done
+    echo "ERROR: exhausted all mirrors for CLO ABL baseline (${CLO_ABL_COMMIT})" >&2
+    return 1
+}
+
 if [ ! -d "${CLO_DIR}/QcomModulePkg" ] || \
    [ "$(git -C "${CLO_DIR}" rev-parse HEAD 2>/dev/null || true)" != "${CLO_ABL_COMMIT}" ]; then
-    echo "[0/6] Cloning CLO ABL baseline (${CLO_ABL_TAG}) into ${CLO_DIR}..."
-    rm -rf "${CLO_DIR}"
-    retry_cmd env GIT_TERMINAL_PROMPT=0 git clone --depth 1 --branch "${CLO_ABL_TAG}" \
-        "${CLO_ABL_REPO}" "${CLO_DIR}"
+    echo "[0/6] Provisioning CLO ABL baseline (${CLO_ABL_TAG}) into ${CLO_DIR}..."
+    fetch_clo_abl_commit "${CLO_DIR}"
 fi
 ACTUAL_CLO_COMMIT="$(git -C "${CLO_DIR}" rev-parse HEAD)"
 if [ "${ACTUAL_CLO_COMMIT}" != "${CLO_ABL_COMMIT}" ]; then
