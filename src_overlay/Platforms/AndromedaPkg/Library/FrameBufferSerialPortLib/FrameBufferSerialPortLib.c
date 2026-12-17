@@ -25,8 +25,22 @@
 #define MU_LIVE_RING_OFFSET    0x00100000U
 #define MU_PREV_RING_OFFSET    0x00110000U
 
+/* Linux pstore persistent_ram_buffer (ecc=0) in Oplus Ramoops @ 0x880000000 */
+#define OPLUS_RAMOOPS_SIG          0x43474244U /* 'DBGC' */
+#define OPLUS_RAMOOPS_CONSOLE_SIZE 0x00040000U
+#define OPLUS_RAMOOPS_PMSG_OFFSET  0x00040000U
+#define OPLUS_RAMOOPS_PMSG_SIZE    0x00200000U
+#define OPLUS_PRAM_HDR_SIZE        12U
+
 #define FBCON_WIN_MAGIC               0x4E495746U /* 'FWIN' */
 #define FBCON_WIN_FLAG_DISABLE_SCREEN 0x00000001U
+
+typedef struct {
+  UINT32 Sig;
+  UINT32 Start;
+  UINT32 Size;
+  UINT8  Data[1];
+} OPLUS_PRAM_BUF;
 
 typedef struct {
   UINT32 Magic;
@@ -46,6 +60,8 @@ STATIC volatile FBCON_WINDOW *p_Window      = NULL;
 STATIC volatile MU_RING_LOG  *mRingLog      = NULL;
 STATIC volatile MU_RING_LOG  *mLiveRingLog  = NULL;
 STATIC volatile MU_RING_LOG  *mPrevRingLog  = NULL;
+STATIC volatile OPLUS_PRAM_BUF *mOplusConsoleBuf = NULL;
+STATIC volatile OPLUS_PRAM_BUF *mOplusPmsgBuf    = NULL;
 STATIC BOOLEAN                mRingLogProbed = FALSE;
 
 ARM_MEMORY_REGION_DESCRIPTOR_EX DisplayMemoryRegion;
@@ -588,6 +604,50 @@ FlushRingLogRange(
 
 STATIC
 VOID
+AppendOplusPramBuf(
+  IN volatile OPLUS_PRAM_BUF *Buf,
+  IN UINT32                   TotalZoneBytes,
+  IN CONST UINT8              *Src,
+  IN UINTN                    Len
+  )
+{
+  UINT32 Cap;
+  UINT32 Start;
+  UINT32 Size;
+  UINTN  i;
+
+  if (Buf == NULL || Src == NULL || Len == 0 || TotalZoneBytes <= OPLUS_PRAM_HDR_SIZE) {
+    return;
+  }
+
+  Cap = TotalZoneBytes - OPLUS_PRAM_HDR_SIZE;
+  if (Buf->Sig != OPLUS_RAMOOPS_SIG || Buf->Start >= Cap || Buf->Size > Cap) {
+    Buf->Sig   = OPLUS_RAMOOPS_SIG;
+    Buf->Start = 0U;
+    Buf->Size  = 0U;
+  }
+
+  Start = Buf->Start;
+  Size  = Buf->Size;
+
+  for (i = 0; i < Len; i++) {
+    Buf->Data[Start] = Src[i];
+    Start++;
+    if (Start >= Cap) {
+      Start = 0U;
+    }
+    if (Size < Cap) {
+      Size++;
+    }
+  }
+
+  Buf->Start = Start;
+  Buf->Size  = Size;
+  MemoryFence();
+}
+
+STATIC
+VOID
 MuRingLogWrite(IN CONST UINT8 *Buffer, IN UINTN NumberOfBytes)
 {
   if (Buffer == NULL || NumberOfBytes == 0) {
@@ -597,6 +657,7 @@ MuRingLogWrite(IN CONST UINT8 *Buffer, IN UINTN NumberOfBytes)
   if (mRingLog == NULL && !mRingLogProbed) {
     ARM_MEMORY_REGION_DESCRIPTOR_EX ResvRegion;
     ARM_MEMORY_REGION_DESCRIPTOR_EX KernelLogRegion;
+    ARM_MEMORY_REGION_DESCRIPTOR_EX OplusRamoopsRegion;
     mRingLogProbed = TRUE;
     if (!EFI_ERROR(LocateMemoryMapAreaByName("UEFI RESV", &ResvRegion)) &&
         ResvRegion.Length >= 0x10000) {
@@ -608,7 +669,16 @@ MuRingLogWrite(IN CONST UINT8 *Buffer, IN UINTN NumberOfBytes)
       mLiveRingLog = (volatile MU_RING_LOG *)(UINTN)(KernelLogRegion.Address + MU_LIVE_RING_OFFSET);
       mPrevRingLog = (volatile MU_RING_LOG *)(UINTN)(KernelLogRegion.Address + MU_PREV_RING_OFFSET);
     }
+    if (!EFI_ERROR(LocateMemoryMapAreaByName("Oplus Ramoops", &OplusRamoopsRegion)) &&
+        OplusRamoopsRegion.Address != 0 &&
+        OplusRamoopsRegion.Length >= OPLUS_RAMOOPS_PMSG_OFFSET + OPLUS_RAMOOPS_PMSG_SIZE) {
+      mOplusConsoleBuf = (volatile OPLUS_PRAM_BUF *)(UINTN)OplusRamoopsRegion.Address;
+      mOplusPmsgBuf = (volatile OPLUS_PRAM_BUF *)(UINTN)(OplusRamoopsRegion.Address + OPLUS_RAMOOPS_PMSG_OFFSET);
+    }
   }
+
+  AppendOplusPramBuf(mOplusConsoleBuf, OPLUS_RAMOOPS_CONSOLE_SIZE, Buffer, NumberOfBytes);
+  AppendOplusPramBuf(mOplusPmsgBuf, OPLUS_RAMOOPS_PMSG_SIZE, Buffer, NumberOfBytes);
 
   if (mRingLog == NULL) {
     return;

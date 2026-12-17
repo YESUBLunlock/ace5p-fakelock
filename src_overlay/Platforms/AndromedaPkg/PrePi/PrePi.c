@@ -136,7 +136,8 @@ PrePiMain (
   // Initialize the Serial Port
   SerialPortInitialize ();
 #if defined(USE_SCREEN_FOR_SERIAL_OUTPUT) && (USE_SCREEN_FOR_SERIAL_OUTPUT == 1)
-  FbConInitSilentBoot ();
+  /* Bringup diagnostic mode: keep early screen log enabled from PrePi */
+  /* FbConInitSilentBoot (); */
 #endif
   CharCount = AsciiSPrint (
                 Buffer,
@@ -172,8 +173,10 @@ PrePiMain (
   PrePeiSetHobList (HobList);
 
   // Initialize MMU and Memory HOBs (Resource Descriptor HOBs)
+  SerialPortWrite ((UINT8 *)"[HUMMER] PrePi before MemoryPeim\n\r", 34);
   Status = MemoryPeim (UefiMemoryBase, UefiMemorySize);
   ASSERT_EFI_ERROR (Status);
+  SerialPortWrite ((UINT8 *)"[HUMMER] PrePi MemoryPeim/MMU OK\n\r", 34);
 
   BuildGuidDataHob (&gPakalaAblFdtHobGuid, &AblFdtAddr, sizeof (AblFdtAddr));
 
@@ -210,6 +213,7 @@ PrePiMain (
   // Initialize Platform HOBs (CpuHob and FvHob)
   Status = PlatformPeim ();
   ASSERT_EFI_ERROR (Status);
+  SerialPortWrite ((UINT8 *)"[HUMMER] PrePi PlatformPeim OK\n\r", 32);
 
   DxeSettings =
       (DXE_MEMORY_PROTECTION_SETTINGS)DXE_MEMORY_PROTECTION_SETTINGS_OFF;
@@ -258,6 +262,7 @@ PeiContinueBoot(VOID* ARGS)
   ASSERT_EFI_ERROR (Status);
 
   // Load the DXE Core and transfer control to it
+  SerialPortWrite ((UINT8 *)"[HUMMER] PrePi loading DxeCore\n\r", 32);
   Status = LoadDxeCoreFromFv (NULL, 0);
   ASSERT_EFI_ERROR (Status);
 }

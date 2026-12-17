@@ -914,6 +914,7 @@ def inspect_target_image(img_path: Path, expected_hv: int, mode: str) -> dict:
             "Kernel Log": check_mem_pair(pei_pe, 0xF3000000, 0x00200000) and b"Kernel Log" in pei_pe,
             "Display Reserved": check_mem_pair(pei_pe, 0xFC800000, 0x02B00000) and b"Display Reserved" in pei_pe,
             "UEFI FD": check_mem_pair(pei_pe, 0xFF300000, 0x00400000) and b"UEFI FD" in pei_pe,
+            "Oplus Ramoops": check_mem_pair(pei_pe, 0x880000000, 0x00240000) and b"Oplus Ramoops" in pei_pe,
         }
         assert all(mem_checks.values()), f"{img_path.name}: OnePlus hummer memory map mismatch {mem_checks}"
     else:

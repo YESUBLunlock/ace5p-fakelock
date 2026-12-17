@@ -40,6 +40,58 @@ _SetSVCMode:
   /* Invalidate TLB */
   bl ASM_PFX(ArmInvalidateTlb)
 
+  /* Early bringup breadcrumb on primary core (MMU off, 32-bit aligned writes) */
+  tst x10, #0xFFFFFF
+  b.ne _SkipEarlyAsmBreadcrumb
+
+  ldr x0, =0x880000000
+  ldr w1, =0x43474244        /* PERSISTENT_RAM_SIG ('DBGC') */
+  mov w2, #24                /* start = 24 */
+  mov w3, #24                /* size = 24 */
+  str w1, [x0, #0]
+  str w2, [x0, #4]
+  str w3, [x0, #8]
+  ldr w4, =0x4d55485b        /* "[HUM" */
+  ldr w5, =0x5d52454d        /* "MER]" */
+  ldr w6, =0x65725020        /* " Pre" */
+  ldr w7, =0x61206950        /* "Pi a" */
+  str w4, [x0, #12]
+  str w5, [x0, #16]
+  str w6, [x0, #20]
+  str w7, [x0, #24]
+  ldr w4, =0x4f206d73        /* "sm O" */
+  ldr w5, =0x0a21214b        /* "K!!\n" */
+  str w4, [x0, #28]
+  str w5, [x0, #32]
+
+  ldr x0, =0x880040000       /* pmsg-ramoops-0 */
+  str w1, [x0, #0]
+  str w2, [x0, #4]
+  str w3, [x0, #8]
+  ldr w4, =0x4d55485b
+  ldr w5, =0x5d52454d
+  ldr w6, =0x65725020
+  ldr w7, =0x61206950
+  str w4, [x0, #12]
+  str w5, [x0, #16]
+  str w6, [x0, #20]
+  str w7, [x0, #24]
+  ldr w4, =0x4f206d73
+  ldr w5, =0x0a21214b
+  str w4, [x0, #28]
+  str w5, [x0, #32]
+
+  /* Paint top 24 rows cyan (0xFF00FFFF) on splash framebuffer (1264x24x4 = 0x1DA00) */
+  ldr x0, =0xFC800000
+  ldr x2, =0xFC81DA00
+  ldr w1, =0xFF00FFFF
+_PaintEarlyCyanLoop:
+  str w1, [x0], #4
+  cmp x0, x2
+  b.lt _PaintEarlyCyanLoop
+  dsb sy
+
+_SkipEarlyAsmBreadcrumb:
   mrs x0, sctlr_el1
   orr x0, x0, #CTRL_SPAN_BIT
   msr sctlr_el1, x0
@@ -95,6 +147,41 @@ _ClearStack:
   b.lt  _ClearStack
 
   add sp, x2, xzr                                /* Initalize SP */
+
+  /* Second early breadcrumb after stack init */
+  ldr x0, =0x880000000
+  mov w2, #48
+  str w2, [x0, #4]
+  str w2, [x0, #8]
+  ldr w4, =0x4d55485b        /* "[HUM" */
+  ldr w5, =0x5d52454d        /* "MER]" */
+  ldr w6, =0x65725020        /* " Pre" */
+  ldr w7, =0x73206950        /* "Pi s" */
+  str w4, [x0, #36]
+  str w5, [x0, #40]
+  str w6, [x0, #44]
+  str w7, [x0, #48]
+  ldr w4, =0x6b636174        /* "tack" */
+  ldr w5, =0x0a4b4f20        /* " OK\n" */
+  str w4, [x0, #52]
+  str w5, [x0, #56]
+
+  ldr x0, =0x880040000
+  str w2, [x0, #4]
+  str w2, [x0, #8]
+  ldr w4, =0x4d55485b
+  ldr w5, =0x5d52454d
+  ldr w6, =0x65725020
+  ldr w7, =0x73206950
+  str w4, [x0, #36]
+  str w5, [x0, #40]
+  str w6, [x0, #44]
+  str w7, [x0, #48]
+  ldr w4, =0x6b636174
+  ldr w5, =0x0a4b4f20
+  str w4, [x0, #52]
+  str w5, [x0, #56]
+  dsb sy
 
 _EnableCache:
   bl ASM_PFX(ArmDisableDataCache)

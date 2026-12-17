@@ -293,6 +293,14 @@ RamPartitionDxeInitialize(
           RamPartitionEntries[i].AvailableLength) <= 0x180000000))
       continue;
 
+    if ((RamPartitionEntries[i].Base == 0x880000000ULL) &&
+        (RamPartitionEntries[i].AvailableLength > 0x00240000ULL)) {
+      MemoryDescriptorEx[Index].Address = 0x880240000ULL;
+      MemoryDescriptorEx[Index].Length  = RamPartitionEntries[i].AvailableLength - 0x00240000ULL;
+      Index++;
+      continue;
+    }
+
     MemoryDescriptorEx[Index].Address = RamPartitionEntries[i].Base;
     MemoryDescriptorEx[Index].Length  = RamPartitionEntries[i].AvailableLength;
     Index++;
