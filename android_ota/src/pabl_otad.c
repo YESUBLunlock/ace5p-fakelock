@@ -215,7 +215,8 @@ static void load_config(void)
 
         if (strcmp(k, "pinned_partitions") == 0) {
             g_cfg.pinned_count = 0;
-            char *tok = strtok(v, ",");
+            char *saveptr = NULL;
+            char *tok = strtok_r(v, ",", &saveptr);
             while (tok && g_cfg.pinned_count < MAX_PINNED_PARTS) {
                 char *p = trim_ws(tok);
                 if (*p) {
@@ -225,7 +226,7 @@ static void load_config(void)
                              sizeof(g_cfg.pinned[0].selinux_ctx), "%s", default_ctx_for_part(p));
                     g_cfg.pinned_count++;
                 }
-                tok = strtok(NULL, ",");
+                tok = strtok_r(NULL, ",", &saveptr);
             }
         } else if (strcmp(k, "check_oem_pubkey") == 0) {
             g_cfg.check_oem_pubkey = (atoi(v) != 0);
