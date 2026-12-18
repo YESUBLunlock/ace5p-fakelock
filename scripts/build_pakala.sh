@@ -347,8 +347,9 @@ python3 PythonLibs/mkbootimg.py \
     --kernel Build/PakalaPkg/bootpayload.bin \
     -o Build/PakalaPkg/oneplus-hummer_v4.img \
     --pagesize 4096 \
-    --os_version 13.0.0 \
-    --os_patch_level 2023-04-01
+    --os_version 15.0.0 \
+    --os_patch_level 2025-12-01 \
+    --cmdline "pabl_noavb_pad_012345 pabl.root=1"
 
 # Clean stale outputs
 rm -f "${OUT_DIR}"/uefi_tb522_* \

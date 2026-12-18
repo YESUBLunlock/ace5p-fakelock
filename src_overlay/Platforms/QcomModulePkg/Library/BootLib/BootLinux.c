@@ -594,6 +594,51 @@ NormalizeStockVerifiedBootState (IN OUT CHAR8 *Cmdline)
   }
 }
 
+STATIC VOID
+StripPablNoAvbDummyTokens (IN OUT CHAR8 *Cmdline)
+{
+  STATIC CONST CHAR8 * CONST DummyTokens[] = {
+    "pabl_noavb_pad_012345",
+    "pabl.root=1",
+  };
+  UINTN TIdx;
+
+  if (Cmdline == NULL) {
+    return;
+  }
+
+  for (TIdx = 0; TIdx < ARRAY_SIZE (DummyTokens); TIdx++) {
+    CONST CHAR8 *Tok = DummyTokens[TIdx];
+    UINTN TokLen = AsciiStrLen (Tok);
+    CHAR8 *Cursor = Cmdline;
+
+    while ((Cursor = AsciiStrStr (Cursor, Tok)) != NULL) {
+      BOOLEAN StartOk = (Cursor == Cmdline) ||
+                        (Cursor[-1] == ' ') ||
+                        (Cursor[-1] == '\t');
+      CHAR8 *End = Cursor + TokLen;
+      BOOLEAN EndOk = (*End == '\0') || (*End == ' ') || (*End == '\t');
+
+      if (StartOk && EndOk) {
+        CHAR8 *Dst = Cursor;
+        CHAR8 *Src = End;
+        while (*Src == ' ' || *Src == '\t') {
+          Src++;
+        }
+        if (Dst > Cmdline && *Src == '\0') {
+          while (Dst > Cmdline && (Dst[-1] == ' ' || Dst[-1] == '\t')) {
+            Dst--;
+          }
+        }
+        CopyMem (Dst, Src, AsciiStrLen (Src) + 1U);
+        Cursor = Dst;
+      } else {
+        Cursor = End;
+      }
+    }
+  }
+}
+
 STATIC BOOLEAN
 CmdlineHasToken (
   IN CONST CHAR8 *Cmdline,
@@ -4041,6 +4086,7 @@ BootLinux (BootInfo *Info)
 
     AsciiStrCpyS (MergedCmdLine, MergedMaxLen, mStockAblCmdLine);
     NormalizeStockVerifiedBootState (MergedCmdLine);
+    StripPablNoAvbDummyTokens (MergedCmdLine);
 
     Ptr = BootHdrCmdLine;
     while (*Ptr != '\0') {

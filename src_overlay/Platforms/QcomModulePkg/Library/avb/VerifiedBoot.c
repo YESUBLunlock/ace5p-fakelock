@@ -715,7 +715,7 @@ STATIC UINT32 mNoAvbVbmetaSize = 0;
 STATIC BOOLEAN mNoAvbVbhValid = FALSE;
 
 #define NO_AVB_OEM_DEFAULT_OS_VER   (15U << 14)
-#define NO_AVB_OEM_DEFAULT_SPL      ((5U << 11) | ((2025U - 2000U) << 4) | 6U)
+#define NO_AVB_OEM_DEFAULT_SPL      ((1U << 11) | ((2025U - 2000U) << 4) | 12U)
 #define NO_AVB_VBMETA_READ_SIZE     (64U * 1024U)
 #define NO_AVB_TAIL_READ_SIZE       (64U * 1024U)
 

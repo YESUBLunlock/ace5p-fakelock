@@ -136,8 +136,7 @@ PrePiMain (
   // Initialize the Serial Port
   SerialPortInitialize ();
 #if defined(USE_SCREEN_FOR_SERIAL_OUTPUT) && (USE_SCREEN_FOR_SERIAL_OUTPUT == 1)
-  /* Bringup diagnostic mode: keep early screen log enabled from PrePi */
-  /* FbConInitSilentBoot (); */
+  FbConInitSilentBoot ();
 #endif
   CharCount = AsciiSPrint (
                 Buffer,

@@ -48,6 +48,7 @@ def parse_bootimg(path: Path) -> dict:
         "header_version": header_version,
         "header_size": header_size,
         "os_version_raw": f"0x{os_version:08x}",
+        "hdr_v1_cmdline": raw[0x40:0x23F].split(b"\x00", 1)[0].decode("ascii", errors="replace"),
         "kernel_size": kernel_size,
         "ramdisk_size": ramdisk_size,
         "decompressed_size": len(payload),
@@ -505,6 +506,13 @@ def inspect_target_image(img_path: Path, expected_hv: int, mode: str) -> dict:
         assert w_ok and h_ok, f"{img_path.name}: SimpleFbDxe does not encode 1264x2780"
 
         assert b"OnePlus" in smbios_pe and b"CPH2649" in smbios_pe, f"{img_path.name}: SmBiosTableDxe missing OnePlus/CPH2649"
+
+        assert boot["os_version_raw"] == "0x1e00019c", (
+            f"{img_path.name}: expected os_version_raw=0x1e00019c (15.0.0 / 2025-12), got {boot['os_version_raw']}"
+        )
+        assert "root=" in boot["hdr_v1_cmdline"], (
+            f"{img_path.name}: boot header [0x40..0x23e] missing 'root=' for stock abl_a IsRootCmdLineUpdated (got {boot['hdr_v1_cmdline']!r})"
+        )
 
         for s in [
             b"Boot to ESP",
