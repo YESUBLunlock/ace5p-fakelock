@@ -80,6 +80,15 @@ _SetSVCMode:
   ldr w5, =0x0a21214b
   str w4, [x0, #28]
   str w5, [x0, #32]
+
+  /* Paint top 24 rows cyan (0xFF00FFFF) on splash framebuffer (1264x24x4 = 0x1DA00) */
+  ldr x0, =0xFC800000
+  ldr x2, =0xFC81DA00
+  ldr w1, =0xFF00FFFF
+_PaintEarlyCyanLoop:
+  str w1, [x0], #4
+  cmp x0, x2
+  b.lt _PaintEarlyCyanLoop
   dsb sy
 
 _SkipEarlyAsmBreadcrumb:

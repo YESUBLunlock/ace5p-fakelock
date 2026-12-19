@@ -414,6 +414,20 @@ ConnectAllBlockDevices (VOID)
   }
 }
 
+STATIC VOID
+PaintDiagBar (UINT32 StartRow, UINT32 RowCount, UINT32 Color)
+{
+  volatile UINT32 *Fb = (volatile UINT32 *)(UINTN)(
+      0xFC800000ULL + (UINT64)StartRow * 1264ULL * 4ULL);
+  UINT32 Count = RowCount * 1264U;
+  UINT32 i;
+
+  for (i = 0; i < Count; i++) {
+    Fb[i] = Color;
+  }
+  MemoryFence ();
+}
+
 EFI_STATUS EFIAPI  __attribute__ ( (no_sanitize ("safe-stack")))
 LinuxLoaderEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
 {
@@ -444,6 +458,9 @@ LinuxLoaderEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
 
   ConnectAllBlockDevices ();
 
+  PaintDiagBar (24, 24, 0xFFFFFF00U); /* Yellow: entered LinuxLoader, DXE ok */
+  FlushMuRingLogToLogFs ("pre-devinfo");
+
   ConsumePostAblOneShotAndInitCfg (&OneShotAction);
 
   // Initialize verified boot & Read Device Info (non-fatal)
@@ -451,6 +468,9 @@ LinuxLoaderEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   if (Status != EFI_SUCCESS) {
     DEBUG ((EFI_D_ERROR, "Initialize the device info failed (non-fatal): %r\n", Status));
   }
+
+  PaintDiagBar (48, 24, 0xFF00FF00U); /* Green: DeviceInfoInit returned */
+  FlushMuRingLogToLogFs ("post-devinfo");
 
   Status = EnumeratePartitions ();
   if (EFI_ERROR (Status)) {
@@ -470,6 +490,9 @@ LinuxLoaderEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
       }
     }
   }
+
+  PaintDiagBar (72, 24, 0xFF0000FFU); /* Blue: partition enumeration done */
+  FlushMuRingLogToLogFs ("post-enum");
 
   if (OneShotAction == POST_ABL_ONESHOT_FASTBOOT_MENU) {
     DEBUG ((EFI_D_WARN,

@@ -4280,15 +4280,19 @@ CmdOemAllowCriticalFlash (CONST CHAR8 *Arg, VOID *Data, UINT32 Size)
   }
 
   if ((Arg == NULL) || (Arg[0] == '\0')) {
-    FastbootOkay (mAllowCriticalFlash ? "allow-critical-flash: 1"
+    FastbootInfo (mAllowCriticalFlash ? "allow-critical-flash: 1"
                                       : "allow-critical-flash: 0");
+    WaitForTransferComplete ();
+    FastbootOkay ("");
     return;
   }
 
   Ptr = OemArgTrim (Arg, ArgBuf, sizeof (ArgBuf));
   if (*Ptr == '\0') {
-    FastbootOkay (mAllowCriticalFlash ? "allow-critical-flash: 1"
+    FastbootInfo (mAllowCriticalFlash ? "allow-critical-flash: 1"
                                       : "allow-critical-flash: 0");
+    WaitForTransferComplete ();
+    FastbootOkay ("");
     return;
   }
 
@@ -4296,12 +4300,16 @@ CmdOemAllowCriticalFlash (CONST CHAR8 *Arg, VOID *Data, UINT32 Size)
     mAllowCriticalFlash = TRUE;
     AsciiStrnCpyS (AllowCriticalFlashStr, sizeof (AllowCriticalFlashStr),
                    "yes", 3);
-    FastbootOkay ("allow-critical-flash: 1 (volatile)");
+    FastbootInfo ("allow-critical-flash: 1 (volatile)");
+    WaitForTransferComplete ();
+    FastbootOkay ("");
   } else if (!AsciiStrCmp (Ptr, "0")) {
     mAllowCriticalFlash = FALSE;
     AsciiStrnCpyS (AllowCriticalFlashStr, sizeof (AllowCriticalFlashStr),
                    "no", 2);
-    FastbootOkay ("allow-critical-flash: 0");
+    FastbootInfo ("allow-critical-flash: 0");
+    WaitForTransferComplete ();
+    FastbootOkay ("");
   } else {
     FastbootFail ("Usage: fastboot oem allow-critical-flash <0|1>");
   }
