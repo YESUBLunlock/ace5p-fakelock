@@ -181,6 +181,7 @@ STATIC CHAR8 EraseBlkSizeStr[MAX_RSP_SIZE];
 STATIC CHAR8 MaxDownloadSizeStr[MAX_RSP_SIZE];
 STATIC CHAR8 MaxFetchSizeStr[MAX_RSP_SIZE];
 STATIC CHAR8 AllowRpmbOpsStr[MAX_RSP_SIZE] = "no";
+STATIC CHAR8 AllowCriticalFlashStr[MAX_RSP_SIZE] = "no";
 STATIC CHAR8 LogDisplayStr[MAX_RSP_SIZE] = "yes";
 STATIC CHAR8 RecordEarlyKlogStr[8] = "no";
 STATIC CHAR8 TrailingBootVarStr[MAX_RSP_SIZE] = "absent";
@@ -266,6 +267,14 @@ STATIC BOOLEAN
 IsRpmbOperationAllowed (VOID)
 {
   return mAllowRpmbOperations;
+}
+
+STATIC BOOLEAN mAllowCriticalFlash = FALSE;
+
+STATIC BOOLEAN
+IsCriticalFlashAllowed (VOID)
+{
+  return IsUnlockCritical () || mAllowCriticalFlash;
 }
 
 STATIC EFI_STATUS
@@ -1448,7 +1457,7 @@ HandleMetaImgFlash (IN CHAR16 *PartitionName,
     }
     AsciiStrToUnicodeStrS (img_header_entry[i].ptn_name, PartitionNameFromMeta, MAX_GPT_NAME_SIZE);
 
-    if (!IsUnlockCritical () &&
+    if (!IsCriticalFlashAllowed () &&
         IsCriticalPartition (PartitionNameFromMeta)) {
       FastbootFail ("Flashing is not allowed for Critical Partitions\n");
       return EFI_INVALID_PARAMETER;
@@ -2081,7 +2090,7 @@ CmdFlash (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
   }
   AsciiStrToUnicodeStrS (arg, PartitionName, MAX_GPT_NAME_SIZE);
 
-  if (!IsUnlockCritical () && IsCriticalPartition (PartitionName)) {
+  if (!IsCriticalFlashAllowed () && IsCriticalPartition (PartitionName)) {
     FastbootFail ("Flashing is not allowed for Critical Partitions\n");
     return;
   }
@@ -2413,7 +2422,7 @@ CmdFlash (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
         DEBUG ((EFI_D_INFO, "update partition GPT (don't erase LUN data)\n"));
       }
       Status = UpdatePartitionTable (mFlashDataBuffer, mFlashNumDataBytes,
-                        Lun, Ptable, EraseLun, IsUnlockCritical (),
+                        Lun, Ptable, EraseLun, IsCriticalFlashAllowed (),
                         &GptKind, FastbootGptInfoCallback,
                         GptErrMsg, sizeof (GptErrMsg));
       /* Signal the Block IO to update and reenumerate the parition table */
@@ -2523,7 +2532,7 @@ CmdErase (IN CONST CHAR8 *arg, IN VOID *data, IN UINT32 sz)
   AsciiStrToUnicodeStrS (arg, PartitionName, MAX_GPT_NAME_SIZE);
 
 
-  if (!IsUnlockCritical () && IsCriticalPartition (PartitionName)) {
+  if (!IsCriticalFlashAllowed () && IsCriticalPartition (PartitionName)) {
     FastbootFail ("Erase is not allowed for Critical Partitions\n");
     return;
   }
@@ -3389,6 +3398,8 @@ FastbootCmdsInit (VOID)
   mBytesReceivedSoFar = 0;
   mAllowRpmbOperations = FALSE;
   AsciiStrnCpyS (AllowRpmbOpsStr, sizeof (AllowRpmbOpsStr), "no", 2);
+  mAllowCriticalFlash = FALSE;
+  AsciiStrnCpyS (AllowCriticalFlashStr, sizeof (AllowCriticalFlashStr), "no", 2);
   Finished = FALSE;
 
   DEBUG ((EFI_D_INFO, "Fastboot: Initializing...\n"));
@@ -4254,6 +4265,45 @@ CmdOemAllowRpmbOperations (CONST CHAR8 *Arg, VOID *Data, UINT32 Size)
     FastbootOkay ("allow-rpmb-operations: 0");
   } else {
     FastbootFail ("Usage: fastboot oem allow-rpmb-operations <0|1>");
+  }
+}
+
+STATIC VOID
+CmdOemAllowCriticalFlash (CONST CHAR8 *Arg, VOID *Data, UINT32 Size)
+{
+  CHAR8 ArgBuf[32];
+  CONST CHAR8 *Ptr;
+
+  if ((Arg != NULL) && (Arg[0] != '\0') && (Arg[0] != ' ')) {
+    FastbootFail ("Unknown command");
+    return;
+  }
+
+  if ((Arg == NULL) || (Arg[0] == '\0')) {
+    FastbootOkay (mAllowCriticalFlash ? "allow-critical-flash: 1"
+                                      : "allow-critical-flash: 0");
+    return;
+  }
+
+  Ptr = OemArgTrim (Arg, ArgBuf, sizeof (ArgBuf));
+  if (*Ptr == '\0') {
+    FastbootOkay (mAllowCriticalFlash ? "allow-critical-flash: 1"
+                                      : "allow-critical-flash: 0");
+    return;
+  }
+
+  if (!AsciiStrCmp (Ptr, "1")) {
+    mAllowCriticalFlash = TRUE;
+    AsciiStrnCpyS (AllowCriticalFlashStr, sizeof (AllowCriticalFlashStr),
+                   "yes", 3);
+    FastbootOkay ("allow-critical-flash: 1 (volatile)");
+  } else if (!AsciiStrCmp (Ptr, "0")) {
+    mAllowCriticalFlash = FALSE;
+    AsciiStrnCpyS (AllowCriticalFlashStr, sizeof (AllowCriticalFlashStr),
+                   "no", 2);
+    FastbootOkay ("allow-critical-flash: 0");
+  } else {
+    FastbootFail ("Usage: fastboot oem allow-critical-flash <0|1>");
   }
 }
 
@@ -5140,6 +5190,10 @@ CmdOemDevinfo (CONST CHAR8 *arg, VOID *data, UINT32 sz)
                mAllowRpmbOperations ? "true" : "false");
   FastbootInfo (DeviceInfo);
   WaitForTransferComplete ();
+  AsciiSPrint (DeviceInfo, sizeof (DeviceInfo), "Critical flash allowed: %a",
+               mAllowCriticalFlash ? "true" : "false");
+  FastbootInfo (DeviceInfo);
+  WaitForTransferComplete ();
 
   if (IsHibernationEnabled ()) {
     AsciiSPrint (DeviceInfo, sizeof (DeviceInfo), "Erase swap on restore: %a",
@@ -5617,6 +5671,7 @@ FastbootCommandSetup (IN VOID *Base, IN UINT64 Size)
       {"oem toggle-log-display", CmdOemToggleLogDisplay},
       {"oem record-early-klog", CmdOemRecordEarlyKlog},
       {"oem allow-rpmb-operations", CmdOemAllowRpmbOperations},
+      {"oem allow-critical-flash", CmdOemAllowCriticalFlash},
       {"oem clearindex", CmdOemClearIndex},
       {"oem toggle-region", CmdOemToggleRegion},
       {"oem oemowninfo-get", CmdOemOwnInfoGet},
@@ -5648,6 +5703,7 @@ FastbootCommandSetup (IN VOID *Base, IN UINT64 Size)
                   sizeof (MaxFetchSizeStr), "0x%lx", (UINT64)MAX_FETCH_SIZE);
   FastbootPublishVar ("max-fetch-size", MaxFetchSizeStr);
   FastbootPublishVar ("allow-rpmb-operations", AllowRpmbOpsStr);
+  FastbootPublishVar ("allow-critical-flash", AllowCriticalFlashStr);
   AsciiStrCpyS (LogDisplayStr, sizeof (LogDisplayStr),
                 IsScreenLogDisplayEnabled () ? "yes" : "no");
   FastbootPublishVar ("log-display", LogDisplayStr);
